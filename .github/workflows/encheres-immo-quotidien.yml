@@ -1,0 +1,54 @@
+name: Veille enchères immobilières quotidienne
+
+on:
+  schedule:
+    # 06:00 UTC = 08:00 (été) / 07:00 (hiver) heure de Paris
+    - cron: "0 6 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: encheres-immo-quotidien
+  cancel-in-progress: false
+
+jobs:
+  scan-and-mail:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: encheres-immo
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run daily scan and send email
+        env:
+          SMTP_HOST: ${{ vars.SMTP_HOST || 'smtp.gmail.com' }}
+          SMTP_PORT: ${{ vars.SMTP_PORT || '587' }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          MAIL_FROM: ${{ vars.MAIL_FROM || secrets.SMTP_USER }}
+          MAIL_TO: ${{ vars.MAIL_TO || 'jaures.bel@gmail.com' }}
+        run: python main.py
+
+      - name: Commit updated dedup store
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet -- data/seen.json; then
+            git add data/seen.json
+            git commit -m "chore: update seen auctions store [skip ci]"
+            git push
+          else
+            echo "Aucun changement à committer."
+          fi
